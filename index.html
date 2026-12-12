@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Superedytor promptów</title>
+<meta name="claude:search" content="Edytor krótkich tekstów promptów z bardzo dużą czcionką. Piszesz w wielkim polu tekstowym, regulujesz rozmiar liter suwakiem, wstawiasz szablonowe sekcje, liczysz słowa i tokeny, kopiujesz i zapisujesz prompty. Jasny, minimalistyczny wygląd z jasnym i ciemnym motywem.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600&display=swap">
+<style>
+:root{
+  --bg:#eef1f6; --panel:#ffffff; --ink:#14213d; --muted:#5b6785; --line:#d3d9e6;
+  --accent:#3a5bff; --accent-ink:#ffffff; --sel:#cfd8ff;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#10151f; --panel:#18202e; --ink:#e8ecf6; --muted:#98a3bd; --line:#2b3649;
+    --accent:#8ea2ff; --accent-ink:#10151f; --sel:#2c3a7a;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#10151f; --panel:#18202e; --ink:#e8ecf6; --muted:#98a3bd; --line:#2b3649;
+  --accent:#8ea2ff; --accent-ink:#10151f; --sel:#2c3a7a;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
+.wrap{max-width:1200px;margin:0 auto;padding:20px 20px 40px}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:1.3rem;font-weight:600;margin:0}
+.size{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.95rem}
+.size input{width:min(260px,40vw);accent-color:var(--accent)}
+.size output{min-width:3.2em;color:var(--ink);font-weight:600}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 14px;border-radius:8px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.chips button{padding:6px 12px;border-radius:999px;font-size:.9rem}
+.editor{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px}
+textarea{display:block;width:100%;min-height:52vh;resize:vertical;border:0;background:transparent;color:var(--ink);
+  font-family:inherit;font-size:var(--fs,56px);line-height:1.15;font-weight:600;letter-spacing:-.01em;padding:16px;overflow-wrap:anywhere}
+textarea::placeholder{color:var(--muted);opacity:.55}
+textarea::selection{background:var(--sel)}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:12px}
+.stats{display:flex;gap:18px;color:var(--muted)}
+.stats b{color:var(--ink);font-weight:600}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+h2{font-size:1.05rem;font-weight:600;margin:28px 0 10px}
+.saved{display:grid;gap:8px}
+.item{display:flex;gap:8px;align-items:stretch}
+.item .load{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:1.05rem}
+.empty{color:var(--muted)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Superedytor promptów</h1>
+    <div class="size">
+      <button id="minus" aria-label="Zmniejsz czcionkę">A−</button>
+      <input id="range" type="range" min="16" max="160" step="2" value="56" aria-label="Rozmiar czcionki">
+      <button id="plus" aria-label="Zwiększ czcionkę">A+</button>
+      <output id="out">56 px</output>
+    </div>
+  </header>
+
+  <div class="chips" id="chips"></div>
+
+  <div class="editor">
+    <textarea id="t" spellcheck="false" placeholder="Wpisz swój prompt…"></textarea>
+  </div>
+
+  <div class="bar">
+    <div class="stats">
+      <span><b id="w">0</b> słów</span>
+      <span><b id="c">0</b> znaków</span>
+      <span>ok. <b id="k">0</b> tokenów</span>
+    </div>
+    <div class="actions">
+      <button id="clear">Wyczyść</button>
+      <button id="save">Zapisz</button>
+      <button id="copy" class="primary">Kopiuj</button>
+    </div>
+  </div>
+
+  <h2>Zapisane prompty</h2>
+  <div class="saved" id="saved"></div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function(){
+  var t=document.getElementById('t'), range=document.getElementById('range'), out=document.getElementById('out');
+  var KEY='prompty-v1', SKEY='prompty-size';
+  var items=[], clearArmed=false, clearTimer=null;
+
+  function store(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+  function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
+
+  function setSize(n){
+    n=Math.max(16,Math.min(160,n));
+    document.documentElement.style.setProperty('--fs',n+'px');
+    range.value=n; out.textContent=n+' px'; store(SKEY,String(n));
+  }
+  range.addEventListener('input',function(){setSize(+range.value)});
+  document.getElementById('minus').onclick=function(){setSize(+range.value-8)};
+  document.getElementById('plus').onclick=function(){setSize(+range.value+8)};
+
+  function stats(){
+    var v=t.value, trimmed=v.trim();
+    var words=trimmed?trimmed.split(/\s+/).length:0;
+    document.getElementById('w').textContent=words;
+    document.getElementById('c').textContent=v.length;
+    document.getElementById('k').textContent=Math.ceil(v.length/4);
+  }
+  t.addEventListener('input',function(){stats();store('prompty-draft',t.value)});
+
+  function toast(msg){
+    var el=document.getElementById('toast'); el.textContent=msg; el.classList.add('on');
+    setTimeout(function(){el.classList.remove('on')},1600);
+  }
+
+  var snippets=['Rola:','Kontekst:','Zadanie:','Format odpowiedzi:','Ograniczenia:','Ton:','Przykład:'];
+  var chips=document.getElementById('chips');
+  snippets.forEach(function(s){
+    var b=document.createElement('button'); b.textContent=s;
+    b.onclick=function(){
+      t.focus();
+      var pre=(t.value&&!/\n$/.test(t.value.slice(0,t.selectionStart)))?'\n\n':'';
+      var txt=pre+s+' ';
+      var ok=false;
+      try{ok=document.execCommand('insertText',false,txt)}catch(e){}
+      if(!ok){t.setRangeText(txt,t.selectionStart,t.selectionEnd,'end')}
+      stats(); store('prompty-draft',t.value);
+    };
+    chips.appendChild(b);
+  });
+
+  document.getElementById('copy').onclick=function(){
+    if(!t.value){toast('Nie ma czego kopiować');return}
+    function fallback(){t.select();try{document.execCommand('copy');toast('Skopiowano')}catch(e){toast('Zaznacz tekst i skopiuj ręcznie')}}
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(t.value).then(function(){toast('Skopiowano')},fallback);
+    }else fallback();
+  };
+
+  var clearBtn=document.getElementById('clear');
+  clearBtn.onclick=function(){
+    if(!t.value)return;
+    if(!clearArmed){
+      clearArmed=true; clearBtn.textContent='Na pewno?';
+      clearTimer=setTimeout(reset,2500); return;
+    }
+    clearTimeout(clearTimer); reset();
+    t.value=''; stats(); store('prompty-draft',''); t.focus();
+  };
+  function reset(){clearArmed=false;clearBtn.textContent='Wyczyść'}
+
+  document.getElementById('save').onclick=function(){
+    var v=t.value.trim();
+    if(!v){toast('Najpierw wpisz prompt');return}
+    items.unshift({id:Date.now(),text:v});
+    items=items.slice(0,50); persist(); render(); toast('Zapisano');
+  };
+  function persist(){store(KEY,JSON.stringify(items))}
+
+  function render(){
+    var box=document.getElementById('saved'); box.innerHTML='';
+    if(!items.length){
+      var p=document.createElement('p'); p.className='empty';
+      p.textContent='Brak zapisanych promptów. Kliknij „Zapisz”, aby dodać bieżący tekst.';
+      box.appendChild(p); return;
+    }
+    items.forEach(function(it){
+      var row=document.createElement('div'); row.className='item';
+      var l=document.createElement('button'); l.className='load'; l.textContent=it.text.replace(/\s+/g,' ');
+      l.title=it.text;
+      l.onclick=function(){t.value=it.text;stats();store('prompty-draft',t.value);t.focus();window.scrollTo({top:0})};
+      var d=document.createElement('button'); d.textContent='Usuń'; d.setAttribute('aria-label','Usuń zapisany prompt');
+      d.onclick=function(){items=items.filter(function(x){return x.id!==it.id});persist();render()};
+      row.appendChild(l); row.appendChild(d); box.appendChild(row);
+    });
+  }
+
+  try{var raw=load(KEY); if(raw){var a=JSON.parse(raw); if(Array.isArray(a))items=a}}catch(e){}
+  var s=parseInt(load(SKEY),10); setSize(isNaN(s)?56:s);
+  var dr=load('prompty-draft'); if(dr)t.value=dr;
+  stats(); render();
+})();
+</script>
+</body>
+</html>
